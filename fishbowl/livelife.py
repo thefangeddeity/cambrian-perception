@@ -164,6 +164,8 @@ def _carry(old: Organism, new: Organism) -> None:
         nb.hidden = ob.hidden.copy()
         if len(ob.layer_hidden) == len(nb.layer_hidden):
             nb.layer_hidden = [h.copy() for h in ob.layer_hidden]
+        if hasattr(ob, "x") and hasattr(nb, "x") and ob.x.shape == nb.x.shape:
+            nb.x = ob.x.copy()  # a connectome brain: every neuron's activity goes on
     if len(ob.channels) == len(nb.channels):
         nb.loop_in, nb._pred = ob.loop_in.copy(), ob._pred.copy()
     new.k, new.lived_s, new.aspect, new.frame_h, new.field = old.k, old.lived_s, old.aspect, old.frame_h, old.field

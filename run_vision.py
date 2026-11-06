@@ -1682,11 +1682,11 @@ def run(source: str, limits: sandbox.Limits, n_vars: int = TREE_PLAIN_INPUTS) ->
                     shutil.copy2(sandbox.CHECKPOINT_PATH, backup / "checkpoint.json")
             except OSError as e:
                 print(f"Randomize: couldn't back up its checkpoint ({e}).")
-            from fishbowl.controller import MosquitoBrain
+            from fishbowl.controller import new_brain  # the kind CAMBRIAN_BRAIN names
             # on a copy: the live body still runs on this genome's objects until it adopts
             # (swapped in place, its old brain met the new one mid-look: the live body failed)
             genome = genome.clone()
-            genome.brain = MosquitoBrain.random(random.Random(time.time_ns()))
+            genome.brain = new_brain(random.Random(time.time_ns()))
             from tools import seed as _seed  # and its stacked layers, as a founder's brain is born with
             print(f"Its new brain: {genome.brain.n_hidden} units, {_seed.seed_layers(genome.brain, random.Random(time.time_ns()))}.")
             if life is not None:

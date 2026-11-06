@@ -38,12 +38,26 @@ SEED = 20260929
 TAG = "2026-09-29"
 
 
+def _connectome(brain) -> bool:
+    return getattr(brain, "kind", "mosquito") == "connectome"
+
+
+def _weights_ih(g):
+    """The old brain's input weights, for a seed to wire a sense's column. A
+    connectome brain has none to seed: every sense already enters through a
+    port of its own (fishbowl/connectome_brain.py), so its column seeds are
+    written to a scratch copy and change nothing."""
+    import numpy as np
+    from fishbowl.controller import BASE_INPUTS
+    return np.zeros((1, BASE_INPUTS)) if _connectome(g.brain) else g.brain.weights_ih
+
+
 def seed_genome(g, rng: random.Random) -> list[str]:
     from fishbowl import genome as G, prey as prey_lib
     from fishbowl.controller import (ARCHETYPE_INPUTS, GROUND_INPUTS, MISMATCH_INPUTS, PARALLAX_INPUTS, PROTEIN_INPUT,
                                      RECALL_INPUTS, SPEED_INPUTS, UNCERTAINTY_INPUT, VELOCITY_INPUTS)
     done = []
-    if g.brain.apical == 0.0:
+    if g.brain.apical == 0.0 and not _connectome(g.brain):
         g.brain.apical = 3 * G.TRAIT_SIGMA
         done.append(f"apical {g.brain.apical:.2f}")
     if g.plasticity == 0.0:
@@ -73,7 +87,7 @@ def seed_genome(g, rng: random.Random) -> list[str]:
         done.append(f"archetypes {g.archetype_classes[:2]}")
     cols = (list(MISMATCH_INPUTS) + list(RECALL_INPUTS) + [PROTEIN_INPUT] + list(VELOCITY_INPUTS) + list(SPEED_INPUTS)
             + [UNCERTAINTY_INPUT] + list(GROUND_INPUTS) + list(PARALLAX_INPUTS) + list(ARCHETYPE_INPUTS))
-    w = g.brain.weights_ih
+    w = _weights_ih(g)
     wired = 0
     for c in cols:
         if c < w.shape[1] and not w[:, c].any():
@@ -93,7 +107,7 @@ def seed_colliculus(g, rng: random.Random) -> list[str]:
     if not any(g.colliculus):
         g.colliculus = [rng.gauss(0.0, 3 * G.TRAIT_SIGMA) for _ in range(6)]
         done.append("colliculus " + ", ".join(f"{w:+.2f}" for w in g.colliculus))
-    w = g.brain.weights_ih
+    w = _weights_ih(g)
     wired = 0
     for c in COLLICULUS_INPUTS:
         if c < w.shape[1] and not w[:, c].any():
@@ -105,7 +119,7 @@ def seed_colliculus(g, rng: random.Random) -> list[str]:
 def seed_terrain(g, rng: random.Random) -> list[str]:
     """Its terrain input (2026-09-29): wired at the brain's mutation step."""
     from fishbowl.controller import TERRAIN_INPUT
-    w = g.brain.weights_ih
+    w = _weights_ih(g)
     if TERRAIN_INPUT < w.shape[1] and not w[:, TERRAIN_INPUT].any():
         w[:, TERRAIN_INPUT] = [rng.gauss(0.0, 0.05) for _ in range(w.shape[0])]
         return ["terrain input wired"]
@@ -115,7 +129,7 @@ def seed_terrain(g, rng: random.Random) -> list[str]:
 def seed_nearness(g, rng: random.Random) -> list[str]:
     """How near what it looks at is (2026-09-29): wired at the brain's mutation step."""
     from fishbowl.controller import NEARNESS_INPUT
-    w = g.brain.weights_ih
+    w = _weights_ih(g)
     if NEARNESS_INPUT < w.shape[1] and not w[:, NEARNESS_INPUT].any():
         w[:, NEARNESS_INPUT] = [rng.gauss(0.0, 0.05) for _ in range(w.shape[0])]
         return ["nearness input wired"]
@@ -141,7 +155,7 @@ def seed_everything(g, rng: random.Random) -> list[str]:
         g.colour_channels = rng.choice((1, 2))
         done.append(f"colour channels {g.colour_channels}")
     # its brain: any input still unwired, wired at the mutation step
-    w = g.brain.weights_ih
+    w = _weights_ih(g)
     cols = [c for c in range(w.shape[1]) if not w[:, c].any()]
     for c in cols:
         w[:, c] = [rng.gauss(0.0, 0.05) for _ in range(w.shape[0])]
@@ -178,7 +192,8 @@ def random_draws(g, rng: random.Random) -> list[str]:
     (run_vision.py); `--random-draws` gives them to a living lineage."""
     from fishbowl import genome as G, prey as prey_lib
     from fishbowl.mushroom import MAX_HEADS
-    g.brain.apical = abs(sum(rng.gauss(0.0, G.TRAIT_SIGMA) for _ in range(3)))
+    if not _connectome(g.brain):
+        g.brain.apical = abs(sum(rng.gauss(0.0, G.TRAIT_SIGMA) for _ in range(3)))
     g.plasticity = float(G.LEARNING_MIN * (G.LEARNING_MAX / G.LEARNING_MIN) ** rng.random())
     classes = sorted(prey_lib.PREY_CLASSES) + [prey_lib.PLANT_CLASS]
     g.archetypes = rng.randint(1, MAX_HEADS)
@@ -200,6 +215,8 @@ def seed_layers(brain, rng: random.Random) -> str:
     import math
     import numpy as np
     from fishbowl import controller as C
+    if _connectome(brain):
+        return "no stacked layers (a connectome brain: its wiring is the fly's)"
     h = brain.n_hidden
     top = C.layers_max(h, brain.weights_ih.shape[1], brain.weights_ho.shape[0], bool(brain.apical))
     if top < 1:
@@ -245,7 +262,7 @@ def seed_felt_terrain(g, rng: random.Random) -> list[str]:
     if not g.felt_terrain:
         g.felt_terrain = 1
         done.append("felt terrain on")
-    w = g.brain.weights_ih
+    w = _weights_ih(g)
     if FELT_NEARNESS_INPUT < w.shape[1] and not w[:, FELT_NEARNESS_INPUT].any():
         w[:, FELT_NEARNESS_INPUT] = [rng.gauss(0.0, 0.05) for _ in range(w.shape[0])]
         done.append("felt nearness input wired")
@@ -276,7 +293,7 @@ def seed_looking_ahead(g, rng: random.Random) -> list[str]:
     if g.extrapolation == 0.0:
         g.extrapolation = float(min(G.EXTRAPOLATION_MAX, max(0.0, 1.0 + sum(rng.gauss(0.0, G.TRAIT_SIGMA) for _ in range(3)))))
         done.append(f"extrapolation {g.extrapolation:.2f}")
-    w = g.brain.weights_ih
+    w = _weights_ih(g)
     if CONTACT_INPUT < w.shape[1] and not w[:, CONTACT_INPUT].any():
         w[:, CONTACT_INPUT] = [rng.gauss(0.0, 0.05) for _ in range(w.shape[0])]
         done.append("tau input wired")
@@ -291,7 +308,7 @@ def seed_rotation(g, rng: random.Random) -> list[str]:
     if not g.compass:
         g.compass = 1
         done.append("compass on")
-    w = g.brain.weights_ih
+    w = _weights_ih(g)
     wired = 0
     for c in (TURN_INPUT, TILT_INPUT) + HEADING_INPUTS:
         if c < w.shape[1] and not w[:, c].any():
@@ -309,7 +326,7 @@ def seed_entorhinal(g, rng: random.Random) -> list[str]:
     if not g.entorhinal:
         g.entorhinal = 1
         done.append("entorhinal map on")
-    w = g.brain.weights_ih
+    w = _weights_ih(g)
     wired = 0
     for c in (EGO_SPEED_INPUT, ACCELERATION_INPUT, PLACE_VALUE_INPUT):
         if c < w.shape[1] and not w[:, c].any():
@@ -324,7 +341,7 @@ def seed_frames(g, rng: random.Random) -> list[str]:
     """Its frames of reference (2026-09-29): its riding input wired (the map
     itself is early vision, always on)."""
     from fishbowl.controller import RIDING_INPUT
-    w = g.brain.weights_ih
+    w = _weights_ih(g)
     if RIDING_INPUT < w.shape[1] and not w[:, RIDING_INPUT].any():
         w[:, RIDING_INPUT] = [rng.gauss(0.0, 0.05) for _ in range(w.shape[0])]
         return ["riding input wired"]
@@ -359,7 +376,7 @@ def seed_v4(g, rng: random.Random) -> list[str]:
     if g.texture_teacher <= 0.0:
         g.texture_teacher = float(min(1.0, max(0.0, 0.5 + sum(rng.gauss(0.0, G.TRAIT_SIGMA) for _ in range(3)))))
         done.append(f"texture teacher {g.texture_teacher:.2f}")
-    w = g.brain.weights_ih
+    w = _weights_ih(g)
     wired = 0
     for c in TEXTURE_INPUTS:
         if c < w.shape[1] and not w[:, c].any():
@@ -374,7 +391,7 @@ def seed_strangeness(g, rng: random.Random) -> list[str]:
     """Its strangeness sense (2026-09-29): wired at the brain's mutation step
     (the gate that holds its learning outside its model is always on)."""
     from fishbowl.controller import STRANGENESS_INPUT
-    w = g.brain.weights_ih
+    w = _weights_ih(g)
     if STRANGENESS_INPUT < w.shape[1] and not w[:, STRANGENESS_INPUT].any():
         w[:, STRANGENESS_INPUT] = [rng.gauss(0.0, 0.05) for _ in range(w.shape[0])]
         return ["strangeness input wired"]

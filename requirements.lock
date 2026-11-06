@@ -6,4 +6,6 @@
 # `pip freeze` into this file and reinstalling everywhere.
 numpy==2.5.3
 opencv-python-headless==5.0.0.93
+pyarrow==26.0.1
+scipy==1.18.1
 yt-dlp==2026.8.19

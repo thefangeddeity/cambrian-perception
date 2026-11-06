@@ -38,6 +38,9 @@ def main() -> int:
         return 1
     g = G.Genome.from_dict(ck["genome"])
     b, rng = g.brain, random.Random()
+    if getattr(b, "kind", "mosquito") == "connectome":
+        print("Its brain is the fly connectome: its wiring is real data, not weights this tool can lesion.")
+        return 1
     H = b.n_hidden  # its own brain's size (brains differ: founders draw theirs)
     n = max(1, min(H, args.units if args.units is not None else H // 4))
     start = rng.randrange(H - n + 1)

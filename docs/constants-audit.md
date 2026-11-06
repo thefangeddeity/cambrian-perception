@@ -440,6 +440,26 @@ yardsticks are found.
 | `host_arousal` (genome) | 0..1, a founder's uniform; mutated by TRAIT_SIGMA | D | a host in view raises its night sleep onset by host_arousal x (COLLAPSE_S - onset), and wakes it below that; no new thresholds (Nesse's smoke detector vs Borbely's debt, settled by evolution) |
 | a layer's energy price | its arithmetic x abs(gate) | S | energy follows signalling (Laughlin & Sejnowski 2003); its time and the size bound stay arithmetic |
 
+### The connectome brain (2026-11-05; fishbowl/connectome_brain.py, fishbowl/connectome/substrate.py)
+
+The wiring is data (FlyWire FAFB v783: neurons, connections, synapse counts;
+flywire_annotations v3.2.0: classes and transmitters). Everything below is
+not, and is labelled:
+
+| Constant | Value | Basis |
+|---|---|---|
+| edge sign | ACh +1, GABA -1, Glu -1, DA/5HT/OA +1; no prediction +1 | S: Shiu et al. 2024 (Nature 634:210); unknown +1 is a G (the majority class) |
+| edge weight | synapse count / target's total input synapses | G: a neuron's drive is the weighted mean of its inputs, which keeps the update bounded |
+| update rule | x <- decay x + (1 - decay) tanh(gain W x + ports) | G: provisional rate model, not fitted to fly physiology |
+| pools | sense -> class (visual, olfactory, mechanosensory; internal = central + endocrine); readout = descending + motor | D from the annotations; which sense counts as which modality is an H (table in the code) |
+| founder `gain` | log-uniform 0.5..4 | G; a gene (mutated x exp(N(0, 0.1)), bounded 1/16..16 (B)) |
+| founder `decay` | uniform 0.3..0.95 | G; a gene (N(0, 0.05) steps, bounded 0..0.99 (B)) |
+| founder `steps` per look | uniform 1..4 | G; a gene (+-1, bounded 1..`MAX_STEPS` = 8 (B)); priced in time as every brain's arithmetic is |
+| founder ports | one per sense, weight uniform +-0.4 | D: the old brain's founder weight scale |
+| readout weights | uniform +-0.4, biases +-0.05 | D: the old brain's founder scales |
+| `REBIND_P`, `TRAIT_P` | 0.1, 0.05 of brain mutations | G: the share that re-binds a port or steps a dynamics gene |
+| energy factor | 1 | D: the whole fly brain is the reference brain `THINK_COST` was set for |
+
 ### Viewer only (tools/viewer.py)
 
 Display constants (mesh density, blend widths, the phone's 820 px and 600 px

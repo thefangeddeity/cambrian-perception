@@ -2270,8 +2270,33 @@ addEventListener('error', e => { const r = document.documentElement; r.dataset.j
     const outs = Array.from({ length: nOut }, (_, o) => ({ x: xo, y: yAt(o, nOut) }));
     return { groups, units, layers, outs, xu, xo, xend, top, bot, ox, ow };
   }
+  // A connectome brain (fishbowl/connectome_brain.py): the real fly wiring is
+  // data, not weights to draw; its card says what it is and shows what its
+  // readout neurons (descending + motor) are doing, one column each.
+  function drawConnectome(d, c) {
+    const br = d.brain, W = c.width, H = c.height, ctx = c.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#0a0e14'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#c8d0d8'; ctx.font = '14px monospace';
+    const lines = [`${br.connectome || 'FlyWire'} connectome: the fly's own wiring`,
+      `${(br.ports || []).length} sense ports \u00b7 ${(br.readout_root_ids || []).length} readout neurons`,
+      `gain ${(+br.gain).toFixed(2)} \u00b7 decay ${(+br.decay).toFixed(2)} \u00b7 ${br.steps} step${br.steps === 1 ? '' : 's'} per look`];
+    lines.forEach((t, i) => ctx.fillText(t, 16, 28 + 22 * i));
+    const hid = d.brain_hidden || [], n = hid.length, y0 = 110, h = Math.max(40, H - y0 - 24);
+    if (n) {
+      const bw = (W - 32) / n;
+      for (let i = 0; i < n; i++) {
+        const v = Math.max(-1, Math.min(1, hid[i] * 20));
+        ctx.fillStyle = v >= 0 ? '#7cffa0' : '#ff6f6f';
+        const bh = Math.abs(v) * h / 2;
+        ctx.fillRect(16 + i * bw, y0 + h / 2 - (v >= 0 ? bh : 0), Math.max(1, bw), Math.max(1, bh));
+      }
+      ctx.fillStyle = '#6b7682'; ctx.font = '11px monospace';
+      ctx.fillText('readout activity (x20)', 16, y0 + h + 16);
+    }
+  }
   function drawNervous(d, three) {
     const c = $('brain'), br = d && d.brain; if (!c || !br) return;
+    if (br.kind === 'connectome') { drawConnectome(d, c); return; }
     const W = c.width, H = c.height, ctx = c.getContext('2d');
     const { groups, units, layers, outs, xu, xo, xend, top, bot, ox, ow } = nsLayout(d, W, H);
     const nH = units.length, nOut = outs.length, ls = br.layers || [], lc = d.brain_layers || [], hid = d.brain_hidden || [];
@@ -2459,7 +2484,7 @@ addEventListener('error', e => { const r = document.documentElement; r.dataset.j
   }
   function drawBrain(d) {
     const br = d.brain; if (!br) return;
-    if ($('brain-units')) $('brain-units').textContent = br.bias_h ? br.bias_h.length : '--';
+    if ($('brain-units')) $('brain-units').textContent = br.kind === 'connectome' ? `connectome, ${(br.ports || []).length} ports` : br.bias_h ? br.bias_h.length : '--';
     announce(d);  // what took its place, loudly (the banner)
     drawMBHud(d);  // its life's tally (under the navigation card); the mushroom body is drawn on the flatmap
     drawReplayEye(d);
@@ -2581,6 +2606,7 @@ addEventListener('error', e => { const r = document.documentElement; r.dataset.j
   // stepping from the sphere toward the outputs' ring at the right.
   function brainPortrait(d) {
     const br = d && d.brain; if (!br) return null;
+    if (br.kind === 'connectome') return null;  // no wiring diagram to render: it is the fly's
     const W = 1920, H = 1080, c = document.createElement('canvas'); c.width = W; c.height = H;
     const ctx = c.getContext('2d'); ctx.fillStyle = '#0a0e14'; ctx.fillRect(0, 0, W, H);
     const nIn = br.weights_ih[0].length, nH = br.weights_ih.length, nOut = br.weights_ho.length, ls = br.layers || [];

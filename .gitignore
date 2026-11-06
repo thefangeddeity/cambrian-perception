@@ -20,3 +20,6 @@ deploy/arch/src/
 deploy/arch/pkg/
 deploy/arch/cambrian-perception/
 deploy/arch/*.pkg.tar.*
+
+# The fly connectome (tools/connectome.py): downloaded and built, never committed
+data/connectome/

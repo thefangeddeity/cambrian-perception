@@ -373,6 +373,18 @@ class MosquitoBrain:
             if ch["kind"] == "predict":
                 self.loop_in[k] = max(-1.0, min(1.0, base[ch["target"]] - self._pred[k]))
         x = np.concatenate([base, self.loop_in]) if self.channels else base
+        outputs = self._think(x)
+        for k, ch in enumerate(self.channels):
+            o = outputs[BASE_OUTPUTS + k]
+            if ch["kind"] == "predict":
+                self._pred[k] = o
+            else:
+                self.loop_in[k] = o
+        return Motor(*(float(v) for v in outputs[:BASE_OUTPUTS]))
+
+    def _think(self, x: np.ndarray) -> np.ndarray:
+        """The network itself: its senses (and channels) in, its outputs out.
+        (A ConnectomeBrain thinks with the real fly connectome instead.)"""
         # Recurrent hidden update h = tanh(W_ih x + W_hh h_prev + b_h); motor readout o = tanh(W_ho h + b_o).
         basal, context = self.weights_ih @ x, self.weights_hh @ self.hidden
         if self.apical:
@@ -392,13 +404,7 @@ class MosquitoBrain:
                 top = top + g * self.layer_hidden[k]
         outputs = np.tanh(self.bias_o + self.weights_ho @ top)
         self.last_top, self.last_outputs = top, outputs
-        for k, ch in enumerate(self.channels):
-            o = outputs[BASE_OUTPUTS + k]
-            if ch["kind"] == "predict":
-                self._pred[k] = o
-            else:
-                self.loop_in[k] = o
-        return Motor(*(float(v) for v in outputs[:BASE_OUTPUTS]))
+        return outputs
 
     # ---- what it costs to think -------------------------------------------------
     def cost_if(self, hidden: int | None = None, extra_layers: int = 0, extra_io: int = 0) -> float:
@@ -597,3 +603,29 @@ class MosquitoBrain:
         bias_o = bo[:n_out_saved] + [0.0] * (BASE_OUTPUTS - n_out_saved) + bo[n_out_saved:]
         return cls(weights_ih, data["weights_hh"], weights_ho, data["bias_h"], bias_o, channels=channels,
                    layers=data.get("layers"), apical=float(data.get("apical", 0.0)))
+
+
+# Which brain a founder is born with: CAMBRIAN_BRAIN=connectome gives it the
+# real fly connectome (fishbowl/connectome_brain.py); unset or 'mosquito', the
+# evolved network above. Only founding reads it: a saved brain stays the kind
+# it was saved as.
+def brain_kind() -> str:
+    import os
+    kind = os.environ.get("CAMBRIAN_BRAIN", "mosquito").strip().lower() or "mosquito"
+    if kind not in ("mosquito", "connectome"):
+        raise ValueError(f"CAMBRIAN_BRAIN={kind!r}: expected 'mosquito' or 'connectome'")
+    return kind
+
+
+def new_brain(rng: random.Random) -> MosquitoBrain:
+    if brain_kind() == "connectome":
+        from .connectome_brain import ConnectomeBrain
+        return ConnectomeBrain.random(rng)
+    return MosquitoBrain.random(rng)
+
+
+def brain_from_dict(data: dict[str, Any]) -> MosquitoBrain:
+    if data.get("kind") == "connectome":
+        from .connectome_brain import ConnectomeBrain
+        return ConnectomeBrain.from_dict(data)
+    return MosquitoBrain.from_dict(data)
