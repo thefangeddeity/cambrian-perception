@@ -9,6 +9,13 @@ lifetime, a body with metabolism, stores, sleep and a clock, and memories it
 replays and dreams. It evolves continuously on real hardware, and it is priced
 for everything it does.
 
+**What is learned, and what is given.** Today it uses a pretrained object
+detector as a fixed teacher: the detector supplies the host and plant labels
+that pay jīng and qì, and grades the evolved perception tree. Its own tree,
+recurrent controller, lifetime memories and behaviour are evolved or learned
+inside that supervision. It is therefore not a "no pretrained models" project;
+learning animacy without that teacher is a longer-term research aim.
+
 - The body and its senses: [docs/physiology.md](docs/physiology.md)
 - Every constant and where it comes from: [docs/constants-audit.md](docs/constants-audit.md)
 - Living live on a feed: [docs/live-actor.md](docs/live-actor.md)
@@ -17,6 +24,7 @@ for everything it does.
 - A developing organism, and fitness that knows its stage (proposed): [docs/design-ontogeny.md](docs/design-ontogeny.md)
 - A second organism per ecohost (parked, documented for later): [docs/second-organism.md](docs/second-organism.md)
 - Next designs (not built): when its ground stops being its ground, binocular vision, a card collapse toggle: [docs/next-designs.md](docs/next-designs.md)
+- How future claims about evolved perception will be evaluated (proposed): [docs/evaluation-protocol.md](docs/evaluation-protocol.md)
 - Its self-test, which every installer runs first: `python tools/selftest.py`
 
 Licence: GPL-3.0-only.
@@ -207,6 +215,26 @@ body, memories, episodes, the individuals it knows, its founder -- fits in one
 is saved from its latest checkpoint, which it writes every 10 minutes and at
 every stop.
 
+**The live state is not the portable save.** While it runs, the organism keeps
+its current `checkpoint.json` (and `checkpoint.prev.json`, `founder.json`,
+history and logs) in its installation's `state/` folder:
+
+| Platform | Live state folder |
+|---|---|
+| Linux | `/srv/cambrian/cambrian-perception/state/` |
+| macOS | `~/Library/Application Support/cambrian-perception/state/` |
+| Windows | `C:\ProgramData\cambrian\cambrian-perception\state\` |
+| An uninstalled checkout | `<checkout>/state/` |
+
+Do not edit a running `checkpoint.json`; use **Save** or `cambrian --save` to
+make a portable `.cambrioid`, and **Load** or `cambrian --load` to bring one
+back. The default folder for command-line saves is
+`~/Games/Lifeforms/Cambrioids/` (on Windows,
+`C:\Users\<you>\Games\Lifeforms\Cambrioids\`). On Linux the viewer runs as
+the `cambrian` system account, so its own Save/Load library is instead
+`/srv/cambrian/Games/Lifeforms/Cambrioids/`; on macOS and Windows it is the
+same folder as the installing user.
+
 - **From the viewer,** on the brain card beside *Reset to founder*. Every
   file there lives in the **ecohost's** own **Lifeforms/Cambrioids** folder --
   the machine whose page you are on, wherever you view it from:
@@ -293,6 +321,8 @@ Its life history (`state/life_history.json`) records each of these.
 
 **The self-test** (`tools/selftest.py`) is the gate: every installer runs it
 on the ecohost before anything starts, and a failure stops the install.
+GitHub Actions also installs the pinned dependencies, compiles the program and
+runs it on Linux, macOS and Windows for every pushed change.
 
 **The worlds bench** (`tests/worlds/`) measures its engineered horizon against
 worlds whose horizon is known, and reports; it gates nothing.

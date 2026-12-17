@@ -37,9 +37,11 @@ running organism loads at its next generation (run_vision.py's load request).
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
+import math
 import socket
 import sys
 import time
@@ -57,6 +59,13 @@ MEMBERS = set(BEING) | {RECORD, "manifest.json"}
 # organism of this program, and is refused before anything is unpacked.
 MAX_MEMBER_BYTES = 16 * 1024 * 1024
 MAX_TOTAL_BYTES = 64 * 1024 * 1024
+# ``episodes.npz`` is itself a zip.  The outer archive's 16 MB member limit
+# does not limit the arrays inside it: a very small compressed ``.npz`` can
+# otherwise expand to an arbitrarily large array when numpy reads it.  Keep
+# the complete, decompressed episode store within the same budget as a whole
+# organism, before asking numpy to allocate any arrays.
+MAX_EPISODE_ARRAY_BYTES = 64 * 1024 * 1024
+MAX_EPISODE_MEMBERS = 32
 
 
 def _repo_on_path() -> None:
@@ -71,6 +80,109 @@ class Refused(ValueError):
 
 def _sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
+
+
+def _check_episodes(blob: bytes) -> None:
+    """Refuse an ``.npz`` whose arrays could exhaust memory on import.
+
+    ``np.load(..., allow_pickle=False)`` correctly prevents code execution,
+    but it trusts an NPY header's shape when allocating.  Inspect each inner
+    zip member and its header first, so a forged shape cannot turn a portable
+    organism into an allocation bomb.
+    """
+    import numpy as np
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+            infos = archive.infolist()
+            names = [info.filename for info in infos]
+            if (not infos or len(infos) > MAX_EPISODE_MEMBERS or len(set(names)) != len(names)
+                    or any(info.is_dir() or not info.filename.endswith(".npy") for info in infos)):
+                raise Refused("its episodes have unexpected arrays")
+            if sum(info.file_size for info in infos) > MAX_EPISODE_ARRAY_BYTES:
+                raise Refused(f"its episodes expand beyond {MAX_EPISODE_ARRAY_BYTES // 2**20} MB")
+            for info in infos:
+                with archive.open(info) as member:
+                    version = np.lib.format.read_magic(member)
+                    if version == (1, 0):
+                        shape, _fortran, dtype = np.lib.format.read_array_header_1_0(member)
+                    elif version in ((2, 0), (3, 0)):
+                        shape, _fortran, dtype = np.lib.format.read_array_header_2_0(member)
+                    else:
+                        raise Refused("its episodes use an unknown array format")
+                    if dtype.hasobject:
+                        raise Refused("its episodes contain object arrays")
+                    expected = dtype.itemsize
+                    for dim in shape:
+                        if not isinstance(dim, (int, np.integer)) or dim < 0:
+                            raise Refused("its episodes have an invalid array shape")
+                        # This division form cannot overflow, even for a
+                        # deliberately enormous dimension in a hostile header.
+                        if dim and expected > (info.file_size - member.tell()) // dim:
+                            raise Refused("an episode array's shape exceeds its stored bytes")
+                        expected *= int(dim)
+    except Refused:
+        raise
+    except (OSError, ValueError, zipfile.BadZipFile) as e:
+        raise Refused(f"its episodes can't be inspected ({type(e).__name__})")
+
+
+def _check_mushroom_memory(checkpoint: dict) -> None:
+    """Refuse malformed learned mushroom-body state before it reaches NumPy.
+
+    A cambrioid's checkpoint keeps the mushroom body's learned food and
+    danger weights, imagery prototypes and heads in JSON.  Unlike its genome,
+    that memory is not code, but an invalid shape or base64 payload used to be
+    accepted by ``read()`` and fail only at the next process start.
+    """
+    memory = checkpoint.get("memory")
+    if memory is None:
+        return
+    if not isinstance(memory, dict):
+        raise Refused("its checkpoint memory isn't an object")
+    from fishbowl import mushroom
+    limit = mushroom.MAX_KC
+
+    def vector(name: str) -> None:
+        values = memory.get(name)
+        if values is None:
+            return
+        if not isinstance(values, list) or len(values) > limit:
+            raise Refused(f"its mushroom body's {name} weights have the wrong size")
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values):
+            raise Refused(f"its mushroom body's {name} weights aren't finite numbers")
+
+    vector("learned")
+    vector("danger")
+
+    heads = memory.get("heads")
+    if heads is not None:
+        if not isinstance(heads, list) or len(heads) > mushroom.MAX_HEADS + 1:
+            raise Refused("its mushroom body's heads have the wrong shape")
+        width = None
+        for row in heads:
+            if not isinstance(row, list) or len(row) > limit:
+                raise Refused("its mushroom body's heads have the wrong shape")
+            if width is None:
+                width = len(row)
+            if len(row) != width or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in row):
+                raise Refused("its mushroom body's heads aren't a finite matrix")
+
+    proto = memory.get("proto")
+    if proto is not None:
+        if not isinstance(proto, dict) or not isinstance(proto.get("shape"), list) or len(proto["shape"]) != 2 \
+                or not isinstance(proto.get("b64"), str):
+            raise Refused("its mushroom body's imagery is malformed")
+        rows, cols = proto["shape"]
+        if (not all(isinstance(v, int) and not isinstance(v, bool) for v in (rows, cols))
+                or not 0 <= rows <= limit or cols != mushroom.PROTO_SIDE * mushroom.PROTO_SIDE):
+            raise Refused("its mushroom body's imagery has the wrong shape")
+        try:
+            raw = base64.b64decode(proto["b64"], validate=True)
+        except (ValueError, TypeError):
+            raise Refused("its mushroom body's imagery isn't base64")
+        if len(raw) != rows * cols:
+            raise Refused("its mushroom body's imagery bytes don't match its shape")
 
 
 def default_name(state: Path) -> str:
@@ -211,11 +323,14 @@ def read(blob: bytes) -> tuple[dict, dict]:
     from tools import fleet
     for n in ("checkpoint.json", "founder.json"):
         if n in files:
-            why = fleet.vet_genome(json.loads(files[n]).get("genome"))
+            saved = json.loads(files[n])
+            why = fleet.vet_genome(saved.get("genome"))
             if why:
                 raise Refused(f"{n}: its genome is refused -- {why}")
+            _check_mushroom_memory(saved)
     if "episodes.npz" in files:
         import numpy as np
+        _check_episodes(files["episodes.npz"])
         try:
             with np.load(io.BytesIO(files["episodes.npz"]), allow_pickle=False) as e:
                 for k in e.files:

@@ -406,6 +406,9 @@ def _():
     bad = {
         "tampered": rezip({**files, "checkpoint.json": files["checkpoint.json"].replace(b"42", b"43")}, m),
         "a foreign op": rezip({**files, "checkpoint.json": json.dumps({**ck, "genome": {**ck["genome"], "trees": {"response": {"kind": "op", "op": "__import__", "children": []}}}}).encode()}),
+        "a malformed mushroom body": rezip({**files, "checkpoint.json": json.dumps({**ck, "memory": {
+            "learned": [0.1], "danger": [0.2], "heads": [[0.3]],
+            "proto": {"shape": [1, 256], "b64": "AA=="}}}).encode()}),
         "an extra member": rezip({**files, "run.sh": b"rm -rf /"}),
         "a pickle": rezip({**files, "episodes.npz": (lambda b: (np.save(b, np.array([object()], dtype=object), allow_pickle=True), b.getvalue())[1])(io.BytesIO())}),
         "not a zip": b"hello",
@@ -414,6 +417,37 @@ def _():
         "damaged": blob[:200] + bytes(b ^ 0x5A for b in blob[200:600]) + blob[600:],
         "cut short": blob[:len(blob) // 2],
     }
+    # A .cambrioid limits its outer members, but episodes.npz is another zip:
+    # its arrays must be bounded before numpy sees their headers and allocates.
+    old_episode_limit = of.MAX_EPISODE_ARRAY_BYTES
+    try:
+        of.MAX_EPISODE_ARRAY_BYTES = 8
+        inner = io.BytesIO()
+        np.savez_compressed(inner, harmless=np.zeros(16, dtype=np.uint8))
+        try:
+            of.read(rezip({**files, "episodes.npz": inner.getvalue()}))
+        except of.Refused:
+            pass
+        else:
+            raise AssertionError("an oversized nested episode array was accepted")
+    finally:
+        of.MAX_EPISODE_ARRAY_BYTES = old_episode_limit
+    # The same preflight must reject a small NPY member that lies about its
+    # shape; numpy would otherwise allocate from that header before noticing
+    # it has run out of bytes.
+    array = io.BytesIO()
+    np.save(array, np.zeros(1, dtype=np.uint8))
+    forged = array.getvalue().replace(b"(1,)", b"(9,)", 1)
+    assert forged != array.getvalue(), "the test NPY header changed"
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("harmless.npy", forged)
+    try:
+        of.read(rezip({**files, "episodes.npz": inner.getvalue()}))
+    except of.Refused:
+        pass
+    else:
+        raise AssertionError("a forged nested episode shape was accepted")
     # folders that don't exist yet are made: a new folder given, and a file in a new folder
     made = of.save(src, TMP / "new" / "Games" / "Lifeforms" / "Cambrioids")
     assert made.parent == TMP / "new" / "Games" / "Lifeforms" / "Cambrioids" and made.suffix == ".cambrioid", made
